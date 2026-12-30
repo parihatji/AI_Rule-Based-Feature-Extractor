@@ -22,3 +22,20 @@ def test_extract_text_rejects_corrupted_pdf():
 def test_extract_text_rejects_corrupted_image():
     with pytest.raises(OCRExtractionError, match="Failed to open image"):
         extract_text(b"not a real image", "image/png")
+
+
+def test_native_cover_does_not_hide_scanned_id(monkeypatch):
+    import fitz
+    from src.ocr import extractor
+
+    with fitz.open() as doc:
+        doc.new_page().insert_text((50, 50), "Typed cover sheet containing more than forty characters.")
+        doc.new_page(width=120, height=90)
+        pdf = doc.tobytes()
+    monkeypatch.setattr(extractor, "_read_scan", lambda img: "Scanned identity details")
+    text, method = extract_text(pdf, "application/pdf")
+    assert method == "mixed"
+    assert text.startswith("Typed cover") and text.endswith("Scanned identity details")
+    monkeypatch.setattr(extractor, "_read_scan", lambda img: "")
+    with pytest.raises(OCRExtractionError, match="Page 2"):
+        extract_text(pdf, "application/pdf")

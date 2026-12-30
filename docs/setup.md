@@ -2,7 +2,7 @@
 
 ## Option A — Docker (recommended)
 
-1. Copy the environment template and fill in your Anthropic API key:
+1. Copy the environment template. A provider key is optional.
    ```bash
    cp .env.example .env
    ```
@@ -19,7 +19,7 @@ This option requires no local Tesseract or PostgreSQL install — both run insid
 ### Prerequisites
 
 - Python 3.11+
-- PostgreSQL 15+ running locally (or accessible remotely)
+- SQLite is included with Python for the local demo. PostgreSQL 15+ is optional.
 - Tesseract OCR installed on your system:
   - Ubuntu/Debian: `sudo apt install tesseract-ocr`
   - macOS: `brew install tesseract`
@@ -31,8 +31,8 @@ This option requires no local Tesseract or PostgreSQL install — both run insid
 ### Steps
 
 ```bash
-git clone <YOUR_GITHUB_URL>
-cd ai-document-intelligence
+git clone https://github.com/parihatji/kyc-document-intelligence.git
+cd kyc-document-intelligence
 
 python -m venv venv
 source venv/bin/activate        # Windows: venv\Scripts\activate
@@ -40,13 +40,8 @@ source venv/bin/activate        # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 
 cp .env.example .env
-# edit .env: set ANTHROPIC_API_KEY and DATABASE_URL
-
-# create the database (adjust credentials as needed)
-psql -U postgres -f scripts/init_db.sql
-
-# run the app (tables auto-created in development mode)
-python -m src.main
+# The template uses SQLite. For PostgreSQL set DATABASE_URL to your database.
+python -m uvicorn src.main:app --host 127.0.0.1 --port 8000
 ```
 
 The API will be live at `http://localhost:8000`.

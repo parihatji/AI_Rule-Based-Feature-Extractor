@@ -40,6 +40,17 @@ class DocumentExtractionSchema(BaseModel):
     )
 
 
+class AIClassifyRequest(BaseModel):
+    """Request payload for optional sidebar AI classification using a user's key."""
+
+    provider: str = Field(..., description="One of: anthropic, openai, gemini, custom")
+    api_key: str = Field(default="", description="User-supplied API key (used in-memory only)")
+    model: Optional[str] = Field(default=None, description="Optional model override")
+    base_url: Optional[str] = Field(
+        default=None, description="Optional base URL (e.g. for Ollama, Groq, OpenRouter)"
+    )
+
+
 class DocumentResponse(BaseModel):
     id: str
     filename: str
@@ -48,6 +59,14 @@ class DocumentResponse(BaseModel):
     created_at: datetime
     structured_data: Optional[dict] = None
     error_message: Optional[str] = None
+    extraction_mode: str = "rule_based"
+    model_used: Optional[str] = None
+    confidence_score: Optional[float] = None
+    needs_ai_review: bool = False
+    missing_fields: list[str] = Field(default_factory=list)
+    raw_text: Optional[str] = None
+    input_tokens: Optional[int] = None
+    output_tokens: Optional[int] = None
 
     model_config = {"from_attributes": True}
 
@@ -57,5 +76,7 @@ class DocumentListItem(BaseModel):
     filename: str
     status: str
     created_at: datetime
+    extraction_mode: str = "rule_based"
+    needs_ai_review: bool = False
 
     model_config = {"from_attributes": True}

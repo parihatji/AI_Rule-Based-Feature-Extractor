@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     claude_model: str = "claude-sonnet-4-6"
     claude_max_tokens: int = 2000
+    # Only this operator-configured custom destination can receive precision scans.
+    ai_custom_base_url: str = "http://127.0.0.1:11434/v1"
 
     # Database
     database_url: str = "postgresql+psycopg2://docai_user:docai_pass@localhost:5432/docai"
@@ -29,6 +31,7 @@ class Settings(BaseSettings):
 
     # OCR
     tesseract_cmd: str = ""
+    ocr_languages: str = "eng"
 
     @property
     def max_upload_size_bytes(self) -> int:

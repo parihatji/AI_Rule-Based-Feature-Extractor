@@ -41,6 +41,68 @@ def test_upload_rejects_unsupported_file_type(client):
     assert response.status_code == 415
 
 
+@patch("src.api.routes.extract_text")
+def test_upload_default_uses_rule_based_without_ai(mock_extract_text, client):
+    mock_extract_text.return_value = (
+        "Acme Corp\nInvoice #: INV-900\nDate: 2026-05-01\nTotal: $75.00",
+        "native_pdf",
+    )
+
+    response = client.post(
+        "/documents/upload",
+        files={"file": ("rule_invoice.pdf", io.BytesIO(b"%PDF-1.4 rule test"), "application/pdf")},
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["status"] == "completed"
+    assert body["extraction_mode"] == "rule_based"
+    assert body["structured_data"]["document_type"] == "invoice"
+    assert body["structured_data"]["document_number"] == "INV-900"
+    assert body["structured_data"]["total_amount"] == 75.0
+    assert body["needs_ai_review"] is False
+
+
+@patch("src.api.routes.extract_with_provider")
+@patch("src.api.routes.extract_text")
+def test_sidebar_ai_classify_endpoint(mock_extract_text, mock_provider, client):
+    mock_extract_text.return_value = ("Unclear scanned memo text", "tesseract")
+    upload_res = client.post(
+        "/documents/upload",
+        files={"file": ("memo.pdf", io.BytesIO(b"%PDF-1.4 memo"), "application/pdf")},
+    )
+    assert upload_res.status_code == 201
+    uploaded = upload_res.json()
+    assert uploaded["extraction_mode"] == "rule_based"
+    assert uploaded["needs_ai_review"] is True
+
+    mock_provider.return_value = (
+        DocumentExtractionSchema(
+            document_type="receipt",
+            vendor_name="Corner Cafe",
+            total_amount=14.25,
+        ),
+        {
+            "provider": "openai",
+            "model": "openai:gpt-4o-mini",
+            "extraction_mode": "ai",
+            "input_tokens": 80,
+            "output_tokens": 40,
+        },
+    )
+
+    ai_res = client.post(
+        f"/documents/{uploaded['id']}/ai-classify",
+        json={"provider": "openai", "api_key": "sk-test-key"},
+    )
+    assert ai_res.status_code == 200
+    enhanced = ai_res.json()
+    assert enhanced["extraction_mode"] == "ai"
+    assert enhanced["model_used"] == "openai:gpt-4o-mini"
+    assert enhanced["structured_data"]["vendor_name"] == "Corner Cafe"
+    assert enhanced["needs_ai_review"] is False
+
+
 @patch("src.api.routes.DocumentAIExtractor")
 @patch("src.api.routes.extract_text")
 def test_upload_success_flow(mock_extract_text, mock_extractor_cls, client):
@@ -53,13 +115,14 @@ def test_upload_success_flow(mock_extract_text, mock_extractor_cls, client):
     )
 
     response = client.post(
-        "/documents/upload",
+        "/documents/upload?use_ai=true",
         files={"file": ("invoice.pdf", io.BytesIO(b"%PDF-1.4 fake"), "application/pdf")},
     )
 
     assert response.status_code == 201
     body = response.json()
     assert body["status"] == "completed"
+    assert body["extraction_mode"] == "ai"
     assert body["structured_data"]["total_amount"] == 50.0
 
 
@@ -72,3 +135,54 @@ def test_list_documents_returns_empty_list_initially(client):
     response = client.get("/documents")
     assert response.status_code == 200
     assert response.json() == []
+
+
+@patch("src.ai.precision.httpx.post")
+@patch("src.api.routes.extract_text")
+def test_scan_count_and_review_keep_original(mock_text, post, client):
+    import httpx
+    import json
+
+    mock_text.return_value = ("Name: Asha Example\nPAN: ABCDE1234F", "native_pdf")
+    original = client.post("/documents/upload", files={
+        "file": ("demo.pdf", io.BytesIO(b"%PDF-demo"), "application/pdf")
+    }).json()
+    assert original["input_tokens"] == original["output_tokens"] == 0
+    path = "/documents/" + original["id"]
+    data = {"provider": "openai", "model": "gpt-4o-mini", "api_key": "test",
+            "profile": "PAN card", "consent": False}
+    assert client.post(path + "/ai-scan/count", json=data).status_code == 422
+    post.assert_not_called()
+    data["consent"] = True
+    post.return_value = httpx.Response(200, json={"input_tokens": 88})
+    assert client.post(path + "/ai-scan/count", json=data).json()["input_tokens"] == 88
+    fields = {"holder_name": None, "date_of_birth": None, "pan": {"value": "ABCDE1234F", "line": 2}}
+    post.return_value = httpx.Response(200, json={"status": "completed", "output": [
+        {"type": "message", "content": [{"type": "output_text", "text": json.dumps(fields)}]}
+    ], "usage": {"input_tokens": 88, "output_tokens": 47}})
+    result = client.post(path + "/ai-scan/extract", json=data)
+    assert result.json()["status"] == "blocked"
+    assert result.json()["total_tokens"] == 135
+    assert result.headers["cache-control"] == "no-store"
+    assert client.get(path).json() == original
+
+
+@patch("src.ai.precision.httpx.post")
+@patch("src.api.routes.extract_text")
+def test_keyless_estimates_are_read_only(mock_text, post, client):
+    mock_text.return_value = ("Name: Asha Example\nPAN: ABCDE1234F", "native_pdf")
+    original = client.post("/documents/upload", files={
+        "file": ("test.pdf", io.BytesIO(b"%PDF-estimate"), "application/pdf")
+    }).json()
+    path = "/documents/" + original["id"]
+    preview = client.get(path + "/ai-estimate", params={"profile": "PAN card"})
+    assert preview.status_code == 200
+    assert preview.headers["cache-control"] == "no-store"
+    assert "ABCDE1234F" not in preview.text
+    assert {"generic", "sonnet"} <= preview.json().keys()
+    for row in preview.json().values():
+        assert row["input"] > row["output"] > 0
+    assert client.get(path + "/ai-estimate?profile=bad").status_code == 422
+    assert client.get("/documents/missing/ai-estimate?profile=Passport").status_code == 404
+    assert client.get(path).json() == original
+    post.assert_not_called()

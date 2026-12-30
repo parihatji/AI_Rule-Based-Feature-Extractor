@@ -2,7 +2,7 @@
 
 ## Secrets Management
 
-- All credentials (`ANTHROPIC_API_KEY`, `DATABASE_URL`) are loaded from environment variables via `pydantic-settings`. None are hardcoded in source.
+- The local database settings and Compose stack contain development defaults. Replace them before deployment. The AI workspace accepts a per-request provider key.
 - `.env` is git-ignored; only `.env.example` (no real values) is committed.
 - In production, prefer a secrets manager (AWS Secrets Manager, Doppler, Vault) over a plain `.env` file, injecting values as environment variables at container start.
 
@@ -34,7 +34,7 @@
 ## Data Privacy / PII
 
 - Uploaded documents may contain PII (names, addresses, account numbers) depending on the document type. This service stores both the raw OCR text and the structured extraction in the database — apply your organization's data retention and encryption-at-rest policies to the PostgreSQL instance accordingly.
-- No data is sent anywhere except: (1) your configured PostgreSQL instance, and (2) the Anthropic API for extraction. No third-party analytics or logging services are called.
+- Both input counting and AI extraction send the selected OCR text to the configured provider. The legacy classification route accepts custom provider URLs and can overwrite saved data. Restrict or disable it before exposing the service. The [AI workspace](ai-workspace.md) uses server-selected endpoints and returns temporary suggestions. Use synthetic or public samples only.
 
 ## Rate Limiting
 

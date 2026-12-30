@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KYC Document Intelligence</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <div>
+        <h1>KYC Document Intelligence</h1>
+        <p class="subtitle">Local extraction &middot; Optional AI review</p>
+      </div>
+    </div>
+    <button id="toggleSidebarBtn" aria-controls="aiSidebar" aria-expanded="false" class="btn btn-secondary" type="button">
+      &#9707; AI workspace
+    </button>
+  </header>
+
+  <main class="layout">
+    <section class="main-panel">
+      <div class="card upload-card">
+        <div class="upload-header">
+          <div>
+            <h2>Upload Document</h2>
+            <p class="muted">Processed locally with predefined rules — no AI or API key required.</p>
+          </div>
+          <span class="badge badge-rule">Local &middot; 0 tokens</span>
+        </div>
+        <div id="dropzone" class="dropzone" role="button" tabindex="0">
+          <input id="fileInput" type="file" accept=".pdf,image/png,image/jpeg,image/webp" hidden />
+          <p class="dropzone-title">Drop a PDF or image here, or <span>browse</span></p>
+          <p class="muted small">PDF, PNG, JPG, WEBP</p>
+        </div>
+        <div id="uploadStatus" class="status-banner hidden"></div>
+      </div>
+
+      <div class="grid">
+        <div class="card list-card">
+          <div class="card-head">
+            <h2>Documents</h2>
+            <button id="refreshBtn" class="btn btn-ghost" type="button">Refresh</button>
+          </div>
+          <div id="docList" class="doc-list">
+            <p class="muted">No documents uploaded yet.</p>
+          </div>
+        </div>
+
+        <div class="card detail-card">
+          <div class="card-head">
+            <h2 id="detailTitle">Select a document</h2>
+            <button id="openAiForDocBtn" class="btn btn-primary hidden" type="button">
+              Open in AI workspace
+            </button>
+          </div>
+          <div id="detailBody" class="detail-body">
+            <p class="muted">Upload or select a document to view extracted fields.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <aside id="aiSidebar" class="sidebar hidden" aria-label="AI workspace">
+      <div class="workspace-head">
+        <h2>AI workspace</h2>
+        <button id="closeSidebarBtn" class="btn btn-ghost" type="button" aria-label="Collapse AI workspace" title="Collapse (Esc)">&times;</button>
+      </div>
+      <div class="open-docs" id="openDocs" aria-label="Open documents"></div>
+      <div id="scanTabs" role="tablist" aria-label="AI tools">
+        <button type="button" id="scanTab" role="tab" aria-controls="scanPanel" aria-selected="true">Extract</button>
+        <button type="button" id="usageTab" role="tab" aria-controls="usagePanel" aria-selected="false" tabindex="-1">Tokens</button>
+        <button type="button" id="resultsTab" role="tab" aria-controls="resultsPanel" aria-selected="false" tabindex="-1">Results</button>
+      </div>
+      <div id="aiStatus" class="status-banner hidden" role="status" aria-live="polite"></div>
+      <div id="planningPanel" class="sidebar-form">
+          <label class="field">Document type
+            <select id="profileSelect" form="aiForm" required></select>
+          </label>
+          <section id="estimateBox" aria-label="Local estimates">
+            <div class="estimate-head">
+              <h3>Estimated per scan</h3>
+              <span class="badge badge-rule">Local · No key</span>
+            </div>
+            <p id="estimateStatus" role="status" class="muted small">Select a document and type to compare models.</p>
+            <div id="estimateBody" hidden>
+              <table class="estimate-table" aria-label="Estimated tokens and rupees per scan">
+                <thead><tr><th>Model</th><th>In</th><th>Out</th><th>Total</th><th>Cost</th></tr></thead>
+                <tbody id="estimateRows"></tbody>
+              </table>
+              <div class="estimate-controls">
+                <label>Output
+                  <select id="outputScenario">
+                    <option value="sample">Sample JSON</option>
+                    <option value="cap">Full limit</option>
+                  </select>
+                </label>
+                <label>₹ per USD
+                  <input type="number" id="usdInr" value="92.84" min="0.0001" max="100000" step="any" required />
+                </label>
+              </div>
+              <p id="estimateNote" class="muted small" role="status"></p>
+              <details id="rateDetails">
+                <summary>Rates &amp; assumptions</summary>
+                <p class="muted small">USD per million tokens · Standard text rates, 30 Dec 2026. Enter both prices for unlisted models.</p>
+                <div id="modelRates"></div>
+                <p class="muted small" id="estimateMethod"></p>
+                <p class="muted small">Sample JSON uses one example per field. Formatting, reasoning and actual values can change usage. Excludes discounts, free tiers, taxes and fees. FX starts at ₹92.84 on 24 Dec 2026. Prices and FX are offline snapshots.</p>
+              </details>
+            </div>
+          </section>
+      </div>
+      <section id="scanPanel" role="tabpanel" aria-labelledby="scanTab">
+        <form id="aiForm" class="sidebar-form">
+          <label class="field">Provider
+            <select id="providerSelect" required></select>
+          </label>
+          <label class="field">Model ID
+            <input id="modelInput" required maxlength="120" autocomplete="off" spellcheck="false" />
+          </label>
+          <label class="field">API key
+            <input id="apiKeyInput" type="password" placeholder="For this session only" autocomplete="off" />
+          </label>
+          <label class="field">Maximum output tokens
+            <input id="outputCap" type="number" min="128" max="8192" value="1024" required />
+          </label>
+          <div class="privacy-note">
+            <strong>Use synthetic or public samples only.</strong>
+            Local estimates stay in this app. Count input and Extract fields send the OCR text to the endpoint below. Your key passes through this server and is not saved in browser storage.
+            <div class="destination" id="scanDestination"></div>
+          </div>
+          <label class="checkbox-row"><input type="checkbox" id="scanConsent" required />I authorise sending this text to this endpoint.</label>
+          <div class="scan-actions">
+            <button type="submit" id="countBtn" class="btn btn-secondary" value="count" disabled>Count input</button>
+            <button type="submit" id="runAiBtn" class="btn btn-primary" value="extract" disabled>Extract fields</button>
+          </div>
+          <p class="muted small" id="scanHelp"></p>
+        </form>
+      </section>
+      <section id="usagePanel" role="tabpanel" aria-labelledby="usageTab" hidden>
+        <h3>Model usage</h3>
+        <p class="muted small">This document, this session. A preview counts input only. Actual usage can differ. A dash means the provider did not report a count.</p>
+        <div id="usageHistory"></div>
+      </section>
+      <section id="resultsPanel" role="tabpanel" aria-labelledby="resultsTab" hidden>
+        <h3>Review suggestions</h3>
+        <p class="muted small">Compare each value with the original. Nothing here changes the saved record or approves a customer.</p>
+        <div id="scanResults"></div>
+      </section>
+    </aside>
+  </main>
+  <script src="/static/app.js"></script>
+  <script src="/static/estimates.js"></script>
+  <script src="/static/workspace.js"></script>
+</body>
+</html>
